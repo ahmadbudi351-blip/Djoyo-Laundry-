@@ -703,56 +703,58 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    private fun showReport() {
-        setup("Laporan Keuangan")
+    
+private fun showReport() {
+    setup("Laporan Keuangan")
 
-        heading("Ringkasan Keuangan")
+    heading("Ringkasan Keuangan")
 
-        val omzet = total(
-            "SELECT COALESCE(SUM(harga),0) FROM transaksi"
-        )
+    val omzet = total(
+        "SELECT COALESCE(SUM(harga),0) FROM transaksi"
+    )
 
-        val pengeluaran = total(
-            "SELECT COALESCE(SUM(jumlah),0) FROM pengeluaran"
-        )
+    val pengeluaran = total(
+        "SELECT COALESCE(SUM(jumlah),0) FROM pengeluaran"
+    )
 
-        val laba = omzet - pengeluaran
+    val laba = omzet - pengeluaran
 
-        infoCard("TOTAL OMZET", rupiah(omzet))
-        infoCard("TOTAL PENGELUARAN", rupiah(pengeluaran))
-        infoCard("ESTIMASI LABA", rupiah(laba))
+    infoCard("TOTAL OMZET", rupiah(omzet))
+    infoCard("TOTAL PENGELUARAN", rupiah(pengeluaran))
+    infoCard("ESTIMASI LABA", rupiah(laba))
 
-        heading("Ringkasan Operasional")
+    heading("Ringkasan Operasional")
 
-        infoCard(
-            "TOTAL PESANAN",
-            "${count("SELECT COUNT(*) FROM transaksi")} Order"
-        )
+    val totalPesanan = count(
+        "SELECT COUNT(*) FROM transaksi"
+    )
 
-        infoCard(
-            "PESANAN SELESAI",
-            "${count("SELECT COUNT(*) FROM transaksi WHERE status='Selesai' OR status='Sudah Diambil')} Order"
-        )
+    val pesananSelesai = count(
+        "SELECT COUNT(*) FROM transaksi WHERE status='Selesai' OR status='Sudah Diambil'"
+    )
 
-        infoCard(
-            "PESANAN BELUM DIAMBIL",
-            "${count("SELECT COUNT(*) FROM transaksi WHERE status!='Sudah Diambil'")} Order"
-        )
+    val belumDiambil = count(
+        "SELECT COUNT(*) FROM transaksi WHERE status!='Sudah Diambil'"
+    )
 
-        heading("Rincian Pengeluaran")
+    infoCard("TOTAL PESANAN", "$totalPesanan Order")
+    infoCard("PESANAN SELESAI", "$pesananSelesai Order")
+    infoCard("PESANAN BELUM DIAMBIL", "$belumDiambil Order")
 
-        val c = db.readableDatabase.rawQuery(
-            "SELECT nama,jumlah FROM pengeluaran ORDER BY id DESC",
-            null
-        )
+    heading("Rincian Pengeluaran")
 
-        while (c.moveToNext()) {
-            val item = makeCard()
-            addLabel(item, c.getString(0), 15f, green, true)
-            addLabel(item, rupiah(c.getDouble(1)))
-            content.addView(item)
-            content.addView(gap())
-        }
-        c.close()
+    val cursor = db.readableDatabase.rawQuery(
+        "SELECT nama,jumlah FROM pengeluaran ORDER BY id DESC",
+        null
+    )
+
+    while (cursor.moveToNext()) {
+        val item = makeCard()
+        addLabel(item, cursor.getString(0), 15f, green, true)
+        addLabel(item, rupiah(cursor.getDouble(1)))
+        content.addView(item)
+        content.addView(gap())
     }
+
+    cursor.close()
 }
