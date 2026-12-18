@@ -618,3 +618,141 @@ class MainActivity : Activity() {
             val n = name.text.toString().trim()
             val a = amount.text.toString().toDoubleOrNull()
           
+            val u = unit.text.toString().trim()
+
+            if (n.isEmpty() || a == null || a <= 0 || u.isEmpty()) {
+                Toast.makeText(this, "Lengkapi data stok",
+                    Toast.LENGTH_SHORT).show()
+                return@menuButton
+            }
+
+            val v = ContentValues().apply {
+                put("nama", n)
+                put("jumlah", a)
+                put("satuan", u)
+            }
+
+            db.writableDatabase.insert("stok", null, v)
+            Toast.makeText(this, "Stok berhasil disimpan",
+                Toast.LENGTH_SHORT).show()
+            showStock()
+        }
+
+        heading("Daftar Stok")
+
+        val c = db.readableDatabase.rawQuery(
+            "SELECT id,nama,jumlah,satuan FROM stok ORDER BY nama",
+            null
+        )
+
+        while (c.moveToNext()) {
+            val item = makeCard()
+            addLabel(item, c.getString(1), 16f, green, true)
+            addLabel(item, "${c.getDouble(2)} ${c.getString(3)}")
+
+            content.addView(item)
+            content.addView(gap())
+        }
+        c.close()
+    }
+
+    private fun showExpenses() {
+        setup("Pengeluaran")
+        heading("Catat Pengeluaran")
+
+        val name = field(content, "Nama pengeluaran")
+        val amount = field(content, "Jumlah pengeluaran (Rp)", true)
+
+        menuButton("SIMPAN PENGELUARAN") {
+            val n = name.text.toString().trim()
+            val a = amount.text.toString().toDoubleOrNull()
+
+            if (n.isEmpty() || a == null || a <= 0) {
+                Toast.makeText(this, "Lengkapi data pengeluaran",
+                    Toast.LENGTH_SHORT).show()
+                return@menuButton
+            }
+
+            val v = ContentValues().apply {
+                put("nama", n)
+                put("jumlah", a)
+                put("tanggal", System.currentTimeMillis().toString())
+            }
+
+            db.writableDatabase.insert("pengeluaran", null, v)
+
+            Toast.makeText(this, "Pengeluaran berhasil disimpan",
+                Toast.LENGTH_SHORT).show()
+            showExpenses()
+        }
+
+        heading("Riwayat Pengeluaran")
+
+        val c = db.readableDatabase.rawQuery(
+            "SELECT nama,jumlah FROM pengeluaran ORDER BY id DESC",
+            null
+        )
+
+        while (c.moveToNext()) {
+            val item = makeCard()
+            addLabel(item, c.getString(0), 16f, green, true)
+            addLabel(item, rupiah(c.getDouble(1)), 15f, dark)
+            content.addView(item)
+            content.addView(gap())
+        }
+        c.close()
+    }
+
+    private fun showReport() {
+        setup("Laporan Keuangan")
+
+        heading("Ringkasan Keuangan")
+
+        val omzet = total(
+            "SELECT COALESCE(SUM(harga),0) FROM transaksi"
+        )
+
+        val pengeluaran = total(
+            "SELECT COALESCE(SUM(jumlah),0) FROM pengeluaran"
+        )
+
+        val laba = omzet - pengeluaran
+
+        infoCard("TOTAL OMZET", rupiah(omzet))
+        infoCard("TOTAL PENGELUARAN", rupiah(pengeluaran))
+        infoCard("ESTIMASI LABA", rupiah(laba))
+
+        heading("Ringkasan Operasional")
+
+        infoCard(
+            "TOTAL PESANAN",
+            "${count("SELECT COUNT(*) FROM transaksi")} Order"
+        )
+
+        infoCard(
+            "PESANAN SELESAI",
+            "${count("SELECT COUNT(*) FROM transaksi WHERE status='Selesai' OR status='Sudah Diambil')} Order"
+        )
+
+        infoCard(
+            "PESANAN BELUM DIAMBIL",
+            "${count("SELECT COUNT(*) FROM transaksi WHERE status!='Sudah Diambil'")} Order"
+        )
+
+        heading("Rincian Pengeluaran")
+
+        val c = db.readableDatabase.rawQuery(
+            "SELECT nama,jumlah FROM pengeluaran ORDER BY id DESC",
+            null
+        )
+
+        while (c.moveToNext()) {
+            val item = makeCard()
+            addLabel(item, c.getString(0), 15f, green, true)
+            addLabel(item, rupiah(c.getDouble(1)))
+            content.addView(item)
+            content.addView(gap())
+        }
+        c.close()
+    }
+}
