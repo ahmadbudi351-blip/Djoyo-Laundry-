@@ -8,6 +8,10 @@ android {
     namespace = "id.djoyo.laundry"
     compileSdk = 35
 
+dependencies {
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+}
+
     defaultConfig {
         applicationId = "id.djoyo.laundry"
         minSdk = 23
