@@ -2,6 +2,11 @@ package id.djoyo.laundry
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Context
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.os.Bundle
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
@@ -21,7 +26,7 @@ private const val BG = "#F3F5F3"
 private const val DARK = "#24342D"
 
 class Store(context: android.content.Context) :
-    SQLiteOpenHelper(context, "djoyo.db", null, 3) {
+    SQLiteOpenHelper(context, "djoyo.db", null, 4) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("""
@@ -29,7 +34,8 @@ class Store(context: android.content.Context) :
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 pelanggan TEXT, layanan TEXT, berat REAL,
                 harga REAL, tanggal TEXT,
-                status TEXT DEFAULT 'Diterima'
+                status TEXT DEFAULT 'Diterima',
+                satuan TEXT DEFAULT 'kg', catatan TEXT DEFAULT ''
             )
         """)
         createOtherTables(db)
@@ -51,7 +57,7 @@ class Store(context: android.content.Context) :
         db.execSQL("""
             CREATE TABLE IF NOT EXISTS layanan (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                nama TEXT, tarif REAL
+                nama TEXT, tarif REAL, satuan TEXT DEFAULT 'kg'
             )
         """)
 
@@ -77,6 +83,14 @@ class Store(context: android.content.Context) :
         }
     }
 
+    private fun addColumnIfMissing(db: SQLiteDatabase, table: String, column: String, definition: String) {
+        val c = db.rawQuery("PRAGMA table_info($table)", null)
+        var exists = false
+        while (c.moveToNext()) if (c.getString(1) == column) exists = true
+        c.close()
+        if (!exists) db.execSQL("ALTER TABLE $table ADD COLUMN $column $definition")
+    }
+
     override fun onUpgrade(
         db: SQLiteDatabase,
         oldVersion: Int,
@@ -89,6 +103,11 @@ class Store(context: android.content.Context) :
         }
         if (oldVersion < 3) {
             createOtherTables(db)
+        }
+        if (oldVersion < 4) {
+            addColumnIfMissing(db, "transaksi", "satuan", "TEXT DEFAULT 'kg'")
+            addColumnIfMissing(db, "transaksi", "catatan", "TEXT DEFAULT ''")
+            addColumnIfMissing(db, "layanan", "satuan", "TEXT DEFAULT 'kg'")
         }
     }
 }
@@ -351,7 +370,11 @@ class MainActivity : Activity() {
         heading("Tambah Layanan")
 
         val name = field(content, "Nama layanan")
-        val price = field(content, "Tarif per kilogram (Rp)", true)
+        val price = field(content, "Tarif (Rp)", true)
+        val unit = Spinner(this)
+        unit.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, listOf("kg", "pcs", "m²"))
+        content.addView(unit, LinearLayout.LayoutParams(-1, dp(52)))
+        content.addView(gap())
 
         menuButton("SIMPAN LAYANAN") {
             val n = name.text.toString().trim()
@@ -366,6 +389,7 @@ class MainActivity : Activity() {
             val v = ContentValues().apply {
                 put("nama", n)
                 put("tarif", p)
+                put("satuan", unit.selectedItem.toString())
             }
             db.writableDatabase.insert("layanan", null, v)
             showServices()
@@ -373,21 +397,22 @@ class MainActivity : Activity() {
 
         heading("Daftar Layanan")
         val c = db.readableDatabase.rawQuery(
-            "SELECT id,nama,tarif FROM layanan ORDER BY nama", null
+            "SELECT id,nama,tarif,satuan FROM layanan ORDER BY nama", null
         )
 
         while (c.moveToNext()) {
             val id = c.getInt(0)
             val n = c.getString(1)
             val p = c.getDouble(2)
+            val u = c.getString(3) ?: "kg"
 
             val item = makeCard()
             addLabel(item, n, 17f, green, true)
-            addLabel(item, "Tarif: ${rupiah(p)} / kg")
+            addLabel(item, "Tarif: ${rupiah(p)} / $u")
             item.addView(gap(8))
 
             item.addView(makeButton("UBAH LAYANAN") {
-                editService(id, n, p)
+                editService(id, n, p, u)
             })
             item.addView(gap(5))
             item.addView(makeButton("HAPUS LAYANAN") {
@@ -409,7 +434,7 @@ class MainActivity : Activity() {
         c.close()
     }
 
-    private fun editService(id: Int, oldName: String, oldPrice: Double) {
+    private fun editService(id: Int, oldName: String, oldPrice: Double, oldUnit: String) {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(8), dp(20), dp(5))
@@ -420,8 +445,13 @@ class MainActivity : Activity() {
             hint = "Tarif per kg"
             inputType = 8194
         }
+        val unit = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("kg", "pcs", "m²"))
+            setSelection(listOf("kg", "pcs", "m²").indexOf(oldUnit).coerceAtLeast(0))
+        }
         box.addView(n)
         box.addView(p)
+        box.addView(unit)
 
         AlertDialog.Builder(this)
             .setTitle("Ubah Layanan")
@@ -434,6 +464,7 @@ class MainActivity : Activity() {
                     val v = ContentValues().apply {
                         put("nama", name)
                         put("tarif", price)
+                        put("satuan", unit.selectedItem.toString())
                     }
                     db.writableDatabase.update(
                         "layanan", v, "id=?", arrayOf(id.toString())
@@ -451,18 +482,21 @@ class MainActivity : Activity() {
 
         val serviceNames = mutableListOf<String>()
         val servicePrices = mutableListOf<Double>()
+        val serviceUnits = mutableListOf<String>()
         val c = db.readableDatabase.rawQuery(
-            "SELECT nama,tarif FROM layanan ORDER BY nama", null
+            "SELECT nama,tarif,satuan FROM layanan ORDER BY nama", null
         )
         while (c.moveToNext()) {
             serviceNames.add(c.getString(0))
             servicePrices.add(c.getDouble(1))
+            serviceUnits.add(c.getString(2) ?: "kg")
         }
         c.close()
 
         if (serviceNames.isEmpty()) {
             serviceNames.add("Belum ada layanan")
             servicePrices.add(0.0)
+            serviceUnits.add("kg")
         }
 
         val spinner = Spinner(this)
@@ -472,14 +506,18 @@ class MainActivity : Activity() {
         content.addView(spinner, LinearLayout.LayoutParams(-1, dp(52)))
         content.addView(gap())
 
-        val weight = field(content, "Berat cucian (kg)", true)
+        val amountField = field(content, "Jumlah (kg / pcs / m²)", true)
+        val unitLabel = makeText("Satuan: kg", 13f, green, true)
+        content.addView(unitLabel)
         val price = field(content, "Total harga (Rp)", true)
+        val note = field(content, "Catatan pesanan (opsional)")
 
         fun calculate() {
-            val kg = weight.text.toString().toDoubleOrNull()
+            val qty = amountField.text.toString().toDoubleOrNull()
             val index = spinner.selectedItemPosition
-            if (kg != null && index in servicePrices.indices) {
-                price.setText((kg * servicePrices[index]).toLong().toString())
+            if (index in serviceUnits.indices) unitLabel.text = "Satuan: ${serviceUnits[index]}"
+            if (qty != null && index in servicePrices.indices) {
+                price.setText((qty * servicePrices[index]).toLong().toString())
             }
         }
 
@@ -496,17 +534,18 @@ class MainActivity : Activity() {
             }
         }
 
-        weight.setOnFocusChangeListener { _, hasFocus ->
+        amountField.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) calculate()
         }
 
         menuButton("SIMPAN TRANSAKSI") {
             val n = customer.text.toString().trim()
-            val kg = weight.text.toString().toDoubleOrNull()
+            val qty = amountField.text.toString().toDoubleOrNull()
             val amount = price.text.toString().toDoubleOrNull()
+            val index = spinner.selectedItemPosition
 
-            if (n.isEmpty() || kg == null || amount == null ||
-                kg <= 0 || amount <= 0 || servicePrices[spinner.selectedItemPosition] <= 0) {
+            if (n.isEmpty() || qty == null || amount == null ||
+                qty <= 0 || amount <= 0 || index !in servicePrices.indices || servicePrices[index] <= 0) {
                 Toast.makeText(this, "Lengkapi data transaksi",
                     Toast.LENGTH_SHORT).show()
                 return@menuButton
@@ -515,8 +554,10 @@ class MainActivity : Activity() {
             val v = ContentValues().apply {
                 put("pelanggan", n)
                 put("layanan", spinner.selectedItem.toString())
-                put("berat", kg)
+                put("berat", qty)
                 put("harga", amount)
+                put("satuan", serviceUnits[index])
+                put("catatan", note.text.toString().trim())
                 put("tanggal", System.currentTimeMillis().toString())
                 put("status", "Diterima")
             }
@@ -532,16 +573,29 @@ class MainActivity : Activity() {
 
     private fun showTransactionList() {
         val c = db.readableDatabase.rawQuery(
-            "SELECT id,pelanggan,layanan,berat,harga,status FROM transaksi ORDER BY id DESC",
+            "SELECT id,pelanggan,layanan,berat,harga,status,satuan,catatan FROM transaksi ORDER BY id DESC",
             null
         )
         while (c.moveToNext()) {
             val item = makeCard()
             addLabel(item, "#${c.getInt(0)} - ${c.getString(1)}",
                 16f, green, true)
-            addLabel(item, "${c.getString(2)} • ${c.getDouble(3)} kg")
+            addLabel(item, "${c.getString(2)} • ${c.getDouble(3)} ${c.getString(6) ?: "kg"}")
             addLabel(item, rupiah(c.getDouble(4)), 15f, green, true)
             addLabel(item, "Status: ${c.getString(5)}", 13f, Color.GRAY)
+            val noteText = c.getString(7) ?: ""
+            if (noteText.isNotBlank()) addLabel(item, "Catatan: $noteText", 13f, Color.DKGRAY)
+            val receiptId = c.getInt(0)
+            val customer = c.getString(1)
+            val service = c.getString(2)
+            val qty = c.getDouble(3)
+            val totalPrice = c.getDouble(4)
+            val status = c.getString(5)
+            val unit = c.getString(6) ?: "kg"
+            item.addView(gap(6))
+            item.addView(makeButton("CETAK NOTA • 2 SALINAN") {
+                printReceipt(receiptId, customer, service, qty, unit, totalPrice, status, noteText)
+            })
             content.addView(item)
             content.addView(gap())
         }
@@ -758,4 +812,48 @@ private fun showReport() {
 
         cursor.close()
     }
+
+    private fun printReceipt(id: Int, customer: String, service: String, qty: Double,
+                             unit: String, totalPrice: Double, status: String, note: String) {
+        val html = """
+            <html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+            <style>body{font-family:Arial;padding:18px;color:#222}h2{text-align:center;color:#08473A}
+            .line{border-top:1px dashed #555;margin:12px 0}.row{display:flex;justify-content:space-between;margin:8px 0}
+            .copy{page-break-after:always}</style></head><body>
+            ${receiptCopy(id, customer, service, qty, unit, totalPrice, status, note)}
+            <div class="copy"></div>
+            ${receiptCopy(id, customer, service, qty, unit, totalPrice, status, note)}
+            </body></html>
+        """.trimIndent()
+        AlertDialog.Builder(this)
+            .setTitle("Pilih ukuran nota")
+            .setItems(arrayOf("Kertas kecil / thermal 58 mm", "Kertas A4")) { _, choice ->
+                val media = if (choice == 0) {
+                    PrintAttributes.MediaSize("DJOYO_58MM", "Thermal 58 mm", 2283, 7874)
+                } else PrintAttributes.MediaSize.ISO_A4
+                val web = WebView(this)
+                web.webViewClient = object : WebViewClient() {
+                    override fun onPageFinished(view: WebView, url: String?) {
+                        val manager = getSystemService(Context.PRINT_SERVICE) as PrintManager
+                        val adapter = view.createPrintDocumentAdapter("Nota-Djoyo-$id")
+                        manager.print("Nota-Djoyo-$id", adapter,
+                            PrintAttributes.Builder().setMediaSize(media)
+                                .setMinMargins(PrintAttributes.Margins.NO_MARGINS).build())
+                    }
+                }
+                web.loadDataWithBaseURL(null, html, "text/HTML", "UTF-8", null)
+            }.setNegativeButton("Batal", null).show()
+    }
+
+    private fun receiptCopy(id: Int, customer: String, service: String, qty: Double,
+                            unit: String, totalPrice: Double, status: String, note: String): String {
+        val safeCustomer = customer.replace("&", "&amp;").replace("<", "&lt;")
+        val safeNote = note.replace("&", "&amp;").replace("<", "&lt;")
+        return """<section><h2>DJOYO LAUNDRY</h2><center>NOTA PESANAN</center><div class="line"></div>
+            <p>No. Nota: $id</p><p>Pelanggan: $safeCustomer</p><p>Layanan: $service</p>
+            <p>Jumlah: $qty $unit</p><div class="line"></div><h3>Total: ${rupiah(totalPrice)}</h3>
+            <p>Status: $status</p><p>Catatan: ${safeNote.ifBlank { "-" }}</p>
+            <div class="line"></div><center>Terima kasih</center></section>"""
+    }
+
 }
