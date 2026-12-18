@@ -84,8 +84,8 @@ class MainActivity : Activity() {
         }
 
         pelanggan = EditText(this).apply {
-            hint = "Nama pelanggan"
-            singleLine = true
+    hint = "Nama pelanggan"
+    setSingleLine(true)
         }
 
         berat = EditText(this).apply {
