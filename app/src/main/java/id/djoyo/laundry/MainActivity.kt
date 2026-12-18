@@ -756,5 +756,6 @@ private fun showReport() {
         content.addView(gap())
     }
 
-    cursor.close()
+        cursor.close()
+    }
 }
